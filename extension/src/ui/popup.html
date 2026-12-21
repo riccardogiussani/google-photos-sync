@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>GooglePhotos Sync</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+
+    <h2>GooglePhotos Sync</h2>
+
+    <p>PoC 0.4.3 — Sincronizzazione foto</p>
+
+    <p id="status">Connecting...</p>
+
+    <button id="settings" aria-label="Impostazioni" aria-expanded="false">⚙ Impostazioni</button>
+    <section id="preferences" hidden>
+        <label>Cartella Pictures <input id="rootPath" type="text"></label>
+        <button id="saveRoot">Salva</button>
+    </section>
+    <button id="preview">Anteprima libreria</button>
+    <button id="sync">Sincronizza</button>
+    <p id="syncResult" aria-live="polite"></p>
+
+    <button id="downloadPhoto">Download selected photo</button>
+
+    <label>Expected album count (optional)
+        <input id="expectedCount" type="number" min="0" step="1">
+    </label>
+    <button id="startScan">Start full album scan</button>
+    <button id="stopScan">Stop scan</button>
+    <p id="scanProgress" aria-live="polite"></p>
+
+    <button id="scanAlbums">Scan albums (DOM)</button>
+
+    <button id="scanMedia">Scan media (DOM)</button>
+
+    <button id="networkInventory">Network inventory</button>
+
+    <button id="diagnostics">Diagnostics</button>
+
+    <button id="clearInventory">Clear inventory</button>
+
+    <button id="copyResult">Copy result</button>
+
+    <pre id="output"></pre>
+
+    <script src="popup.js"></script>
+
+</body>
+</html>

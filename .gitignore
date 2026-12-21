@@ -1,0 +1,46 @@
+# Generated extension packages
+dist/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Logs
+logs/
+*.log
+
+# Local configuration
+config.local.json
+.env
+.env.*
+
+# Credentials
+credentials.json
+token.json
+cookies.json
+
+# IDE
+.vscode/
+.idea/
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Browser packages
+*.crx
+*.xpi
+
+# Temporary downloads
+*.part
+*.tmp

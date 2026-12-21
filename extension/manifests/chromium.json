@@ -1,0 +1,50 @@
+{
+    "manifest_version": 3,
+    "name": "GooglePhotos Sync",
+    "version": "0.4.4",
+    "description": "Incremental Google Photos album backup",
+    "permissions": [
+        "activeTab",
+        "scripting",
+        "downloads",
+        "nativeMessaging",
+        "storage"
+    ],
+    "host_permissions": [
+        "https://photos.google.com/*",
+        "https://lh3.googleusercontent.com/*",
+        "https://photos.fife.usercontent.google.com/*"
+    ],
+    "action": {
+        "default_popup": "ui/popup.html"
+    },
+    "content_scripts": [
+        {
+            "matches": [
+                "https://photos.google.com/*"
+            ],
+            "js": [
+                "content/rpc-parser.js",
+                "content/metadata-normalizer.js",
+                "content/album-inventory.js",
+                "content/bootstrap.js",
+                "content/google-photos.js"
+            ],
+            "run_at": "document_start"
+        },
+        {
+            "matches": [
+                "https://photos.google.com/*"
+            ],
+            "js": [
+                "content/network-observer.js"
+            ],
+            "run_at": "document_start",
+            "world": "MAIN"
+        }
+    ],
+    "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtbnCGuheGObCMobk7r5Qw9n1Lyp+6r7tBfXIePjPi3ao5bsFZnCNiCtq/CIHa5KsGBuPc/mZH4aWJ6QyfV+XRhEln9gky5DhtnKJEacvhCkMYLuCZ+56+vv9Oc73Em8EzCU2/ksb+zPBjYGiGJXDxpbIVxv9iVKeofxuIpFJ249dEXAM4dYhJAst2p3i5pGBojui+kaqjlrKraB9iMp90phhBy72f0cZPU+28UrabQpkpeRNZX2EEltFLHrLSNPqMjyVjVs8R/u3CQN265/1OiFfJgXKUP12AVUK8BaBJmMAWtS+CyLhUtzRaVsIAByQHdjSNwgdMHob+aFkjcUwrQIDAQAB",
+    "background": {
+        "service_worker": "sync.js"
+    }
+}
