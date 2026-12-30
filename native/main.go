@@ -84,7 +84,7 @@ func install() error {
 			return err
 		}
 	}
-	for _, browser := range []string{"Mozilla", "Google\\Chrome", "Microsoft\\Edge", "Chromium"} {
+	for _, browser := range []string{"Mozilla", `Google\Chrome`, `BraveSoftware\Brave-Browser`, `Microsoft\Edge`, "Chromium"} {
 		m := map[string]any{"name": host, "description": "GooglePhotos Sync", "type": "stdio", "path": dest}
 		name := "chromium.json"
 		if browser == "Mozilla" {
