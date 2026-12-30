@@ -1,51 +1,35 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="it">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>GooglePhotos Sync</title>
     <link rel="stylesheet" href="popup.css">
 </head>
 <body>
+    <header>
+        <h1>GooglePhotos Sync</h1>
+        <button id="settings" class="icon-button" type="button" aria-label="Impostazioni"
+                aria-expanded="false" aria-controls="preferences" title="Impostazioni">
+            <span aria-hidden="true">⚙</span>
+        </button>
+    </header>
 
-    <h2>GooglePhotos Sync</h2>
-
-    <p>PoC 0.4.3 — Sincronizzazione foto</p>
-
-    <p id="status">Connecting...</p>
-
-    <button id="settings" aria-label="Impostazioni" aria-expanded="false">⚙ Impostazioni</button>
-    <section id="preferences" hidden>
-        <label>Cartella Pictures <input id="rootPath" type="text"></label>
-        <button id="saveRoot">Salva</button>
+    <section id="preferences" hidden aria-label="Impostazioni">
+        <form id="destination">
+            <label for="rootPath">Cartella di destinazione</label>
+            <input id="rootPath" type="text" required spellcheck="false">
+            <button type="submit" class="text-button">Salva</button>
+        </form>
+        <button id="review" type="button" class="text-button">Verifica copie locali</button>
+        <p id="settingsStatus" role="status"></p>
     </section>
-    <button id="preview">Anteprima libreria</button>
-    <button id="sync">Sincronizza</button>
-    <p id="syncResult" aria-live="polite"></p>
 
-    <button id="downloadPhoto">Download selected photo</button>
-
-    <label>Expected album count (optional)
-        <input id="expectedCount" type="number" min="0" step="1">
-    </label>
-    <button id="startScan">Start full album scan</button>
-    <button id="stopScan">Stop scan</button>
-    <p id="scanProgress" aria-live="polite"></p>
-
-    <button id="scanAlbums">Scan albums (DOM)</button>
-
-    <button id="scanMedia">Scan media (DOM)</button>
-
-    <button id="networkInventory">Network inventory</button>
-
-    <button id="diagnostics">Diagnostics</button>
-
-    <button id="clearInventory">Clear inventory</button>
-
-    <button id="copyResult">Copy result</button>
-
-    <pre id="output"></pre>
-
+    <main>
+        <button id="sync" class="primary-button" type="button">Sincronizza</button>
+        <p id="status" role="status"></p>
+        <ul id="albums" aria-label="Avanzamento degli album" hidden></ul>
+    </main>
     <script src="popup.js"></script>
-
 </body>
 </html>

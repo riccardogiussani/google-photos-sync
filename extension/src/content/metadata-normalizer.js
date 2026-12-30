@@ -52,7 +52,7 @@
 
     function normalizeMedia(row) {
         if (!Array.isArray(row)) return null;
-        if (typeof row[0] !== "string") return null;
+        if (typeof row[0] !== "string" || !row[0].trim()) return null;
 
         const resource = row[1] || [];
 
@@ -111,18 +111,19 @@
         if (!Array.isArray(payload[1])) return null;
 
         const album = payload[3];
+        const media = payload[1].map(normalizeMedia).filter(Boolean);
 
         return {
             albumId: album?.[0] ?? null,
             albumTitle: album?.[1] ?? null,
+            declaredCount: Number.isSafeInteger(album?.[21]) && album[21] >= 0 ? album[21] : null,
 
             continuationToken: typeof payload[2] === "string"
                 ? payload[2]
                 : null,
 
-            media: payload[1]
-                .map(normalizeMedia)
-                .filter(Boolean)
+            rejectedRows: payload[1].length - media.length,
+            media
         };
     }
 

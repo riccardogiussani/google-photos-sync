@@ -6,7 +6,7 @@
         "VrseUb"
     ]);
 
-    function parse(raw) {
+    function parse(raw, diagnostics) {
         if (typeof raw !== "string") return [];
 
         const text = raw.replace(/^\)\]\}'\s*/, "");
@@ -23,6 +23,7 @@
             try {
                 frame = JSON.parse(trimmed);
             } catch {
+                if (diagnostics) diagnostics.invalidFrames++;
                 continue;
             }
 
@@ -35,7 +36,10 @@
                 const method = record[1];
 
                 if (!SUPPORTED_METHODS.has(method)) continue;
-                if (typeof record[2] !== "string") continue;
+                if (typeof record[2] !== "string") {
+                    if (diagnostics) diagnostics.invalidPayloads++;
+                    continue;
+                }
 
                 try {
                     results.push({
@@ -43,7 +47,7 @@
                         payload: JSON.parse(record[2])
                     });
                 } catch {
-                    // Invalid nested JSON.
+                    if (diagnostics) diagnostics.invalidPayloads++;
                 }
             }
         }

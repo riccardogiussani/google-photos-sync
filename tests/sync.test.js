@@ -32,6 +32,7 @@ test("two sync clicks use the native host and fetch the JPEG once", {skip: !proc
     assert.equal(native("",{op:"list",root,album:"../escape"}).ok,false);
     const selection = {album:"The Office",albumId:"album1",id:"photo1",filename:"photo.jpg",url:"https://photos.fife.usercontent.google.com/sample=s0-d-ip"};
     let responseBytes = jpeg;
+    let expectedUrl = selection.url;
     const server = require("node:http").createServer((req, res) => {
         if (req.url === "/start") {
             res.writeHead(302, {Location:"/jpeg"});
@@ -53,7 +54,7 @@ test("two sync clicks use the native host and fetch the JPEG once", {skip: !proc
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../extension/src/sync.js"),"utf8"), {
         browser:api, URL, crypto:crypto.webcrypto, btoa,
         fetch:async (url, options) => {
-            assert.equal(url, selection.url);
+            assert.equal(url, expectedUrl);
             fetches++;
             return fetch("http://127.0.0.1:" + server.address().port + "/start", options);
         }
@@ -71,16 +72,22 @@ test("two sync clicks use the native host and fetch the JPEG once", {skip: !proc
     assert.equal((await fromReport(missing)).ok,true);
     assert.deepEqual(fs.readFileSync(path.join(root,"The Office","other.jpg")),jpeg);
     assert.equal((await fromReport(missing)).ok,true);
-    assert.equal((await fromReport({...missing,id:"third"})).ok,false);
+    const conflict = await fromReport({...missing,id:"third"});
+    assert.equal(conflict.ok,false);
+    assert.equal(conflict.outcome,"conflict");
+    const unsupported = await fromReport({...missing,filename:"video.mov"});
+    assert.equal(unsupported.outcome,"excluded");
     assert.equal(fetches,2);
     fs.writeFileSync(file,"changed");
     assert.match((await click()).text,/Conflitto/);
     assert.equal(fetches,2);
     assert.equal(fs.readFileSync(file,"utf8"),"changed");
-    const heic = {...selection,id:"heic1",filename:"IMG_2733.HEIC"};
+    expectedUrl = "https://lh3.google.com/pw/sample=d";
+    const heic = {...selection,id:"heic1",filename:"IMG_2733.HEIC",url:expectedUrl};
     const heicPath = path.join(root,"The Office",heic.filename);
     const wrong = await fromReport(heic);
     assert.equal(wrong.ok,false);
+    assert.equal(wrong.outcome,"failed");
     assert.match(wrong.text,/formato .heic/);
     assert.equal(fs.existsSync(heicPath),false);
     // Synthetic file-type box exercises the transport and signature checks.
@@ -90,6 +97,7 @@ test("two sync clicks use the native host and fetch the JPEG once", {skip: !proc
     const before = fetches;
     assert.equal((await fromReport(heic)).ok,true);
     assert.equal(fetches,before);
+    expectedUrl = selection.url;
 
     // Year-based album organization.
     const dated = {
@@ -130,5 +138,42 @@ test("two sync clicks use the native host and fetch the JPEG once", {skip: !proc
     const beforeDated = fetches;
     assert.equal((await fromReport(dated)).ok, true);
     assert.equal(fetches, beforeDated);
+
+    const existing = {...selection,album:"Existing",albumId:"existing",id:"original",filename:"original.jpg"};
+    const folder = path.join(root,existing.album);
+    fs.mkdirSync(folder);
+    const renamed = "renamed.jpg";
+    fs.writeFileSync(path.join(folder,renamed),jpeg);
+    const different = Buffer.from(jpeg);
+    different[different.length-1] ^= 1;
+    fs.writeFileSync(path.join(folder,"other.jpg"),different);
+    const verify = name => new Promise(resolve => handler({
+        type:"VERIFY_ALBUM_ITEM",item:existing,root,files:[{name,size:jpeg.length}]
+    }, {url:api.runtime.getURL("ui/preview.html")},resolve));
+    const receipt = name => "receipt:" + JSON.stringify([root,existing.albumId,existing.id,existing.album,name]);
+    const mismatch = await verify("other.jpg");
+    assert.equal(mismatch.outcome,"unmatched");
+    assert.equal(mismatch.ok,true);
+    assert.equal(mismatch.match,undefined);
+    assert.equal(store[receipt("other.jpg")],undefined);
+    assert.deepEqual(fs.readFileSync(path.join(folder,"other.jpg")),different);
+    const verified = await verify(renamed);
+    assert.equal(verified.outcome,"matched");
+    assert.equal(verified.match,renamed);
+    const digest = crypto.createHash("sha256").update(jpeg).digest("hex");
+    assert.equal(store[receipt(renamed)],digest);
+    assert.equal(fs.existsSync(path.join(folder,existing.filename)),false);
+    assert.deepEqual(fs.readFileSync(path.join(folder,renamed)),jpeg);
+
+    const compare = require("../extension/src/ui/preview-compare.js");
+    const local = native("",{op:"list",root,album:existing.album}).files;
+    const receipts = new Map([[existing.id,[{filename:"previous.jpg",digest}]]]);
+    const beforePreview = fetches;
+    const preview = await compare([{id:existing.id,sizeBytes:jpeg.length}],local,receipts,
+        filename => native("",{op:"probe",root,album:existing.album,filename}));
+    assert.equal(preview.rows[0].state,"Presente");
+    assert.equal(preview.rows[0].name,renamed);
+    assert.deepEqual(preview.unmatched.map(file => file.name),["other.jpg"]);
+    assert.equal(fetches,beforePreview);
 });
 

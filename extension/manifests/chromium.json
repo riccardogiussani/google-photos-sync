@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "GooglePhotos Sync",
-    "version": "0.4.4",
+    "version": "0.5.3",
     "description": "Incremental Google Photos album backup",
     "permissions": [
         "activeTab",
@@ -12,8 +12,13 @@
     ],
     "host_permissions": [
         "https://photos.google.com/*",
+        "https://lh3.google.com/*",
         "https://lh3.googleusercontent.com/*",
         "https://photos.fife.usercontent.google.com/*"
+    ],
+    "optional_host_permissions": [
+        "https://*.googleusercontent.com/*",
+        "https://takeout.google.com/*"
     ],
     "action": {
         "default_popup": "ui/popup.html"
@@ -26,6 +31,7 @@
             "js": [
                 "content/rpc-parser.js",
                 "content/metadata-normalizer.js",
+                "content/album-index.js",
                 "content/album-inventory.js",
                 "content/bootstrap.js",
                 "content/google-photos.js"

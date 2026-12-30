@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const content = "../extension/src/content/";
-for (const name of ["rpc-parser", "metadata-normalizer", "album-inventory", "bootstrap"])
+for (const name of ["rpc-parser", "metadata-normalizer", "album-index", "album-inventory", "bootstrap"])
     require(content + name);
 
 test("bootstrap plus overlapping RPC responses yield 807 distinct media", () => {
@@ -24,11 +24,129 @@ test("bootstrap plus overlapping RPC responses yield 807 distinct media", () => 
     }
     const [album] = GPSAlbumInventory.snapshot();
     assert.equal(album.mediaCount, 807);
+    assert.equal(GPSAlbumInventory.assess({...album, expectedCount:807}).state, "complete");
     assert.equal(album.pagesReceived, 2);
     assert.equal(album.terminalPageObserved, true);
     assert.equal(album.bootstrapPages, 2);
+    assert.equal(album.repeatedIds, 301);
+    assert.equal(album.repeatedTokens, 1);
+    assert.equal("continuations" in album, false);
     assert.equal(stats.unsupportedLiterals, 1);
     assert.equal(album.media.some(m => m.id === "900"), false);
+});
+
+test("a terminal page cannot hide a missing middle page or a late extra item", () => {
+    const inventory = GPSAlbumInventory;
+    const ingest = (ids, token) => inventory.ingestPage(GPSMetadataNormalizer.normalizeAlbumPage(
+        [null, ids.map(id => [id, [null, 100, 100]]), token, ["gap", "Gap"]]
+    ));
+    const verdict = () => inventory.assess({...inventory.summary("gap"), expectedCount:3});
+    ingest(["first"], "more");
+    ingest(["last"], "");
+    ingest(["last"], "");
+    assert.equal(verdict().state, "incomplete");
+    assert.equal(inventory.summary("gap").mediaCount, 2);
+    ingest(["middle"], "next");
+    assert.equal(verdict().state, "complete");
+    ingest(["extra"], "");
+    assert.equal(verdict().state, "inconsistent");
+});
+
+test("empty albums and unknown counts require independent terminal evidence", () => {
+    const inventory = GPSAlbumInventory;
+    const empty = {...inventory.summary("empty"), expectedCount:0};
+    assert.equal(inventory.assess(empty).state, "incomplete");
+    inventory.ingestPage(GPSMetadataNormalizer.normalizeAlbumPage([null, [], "", ["empty"]]));
+    const summary = inventory.summary("empty");
+    assert.equal(inventory.assess({...summary, expectedCount:0}).state, "complete");
+    assert.equal(inventory.assess({...summary, expectedCount:null}).state, "unverified");
+});
+
+test("rejected rows prevent a matching count from certifying an album", () => {
+    GPSAlbumInventory.ingestPage(GPSMetadataNormalizer.normalizeAlbumPage(
+        [null, [["valid", []], [" "], null], "", ["malformed"]]
+    ));
+    const summary = GPSAlbumInventory.summary("malformed");
+    assert.equal(summary.rejectedRows, 2);
+    assert.equal(summary.mediaCount, 1);
+    assert.equal(GPSAlbumInventory.assess({...summary, expectedCount:1}).state, "inconsistent");
+});
+
+test("malformed RPC data is counted separately and later valid responses survive", () => {
+    const diagnostics = {invalidFrames:0, invalidPayloads:0};
+    const frame = JSON.stringify([["wrb.fr","snAcKc","invalid"], ["wrb.fr","VrseUb",null],
+        ["wrb.fr","other",null], ["wrb.fr","snAcKc","[]"]]);
+    assert.deepEqual(GPSRpcParser.parse("[broken\n" + frame, diagnostics), [{method:"snAcKc", payload:[]}]);
+    assert.deepEqual(diagnostics, {invalidFrames:1, invalidPayloads:2});
+});
+
+test("album menu labels do not become directory names", () => {
+    assert.equal(GPSAlbumIndex.readLabels("More options\nRoma\n17 items").title, "Roma");
+    assert.equal(GPSAlbumIndex.readLabels("Altre opzioni").title, "Untitled");
+    assert.equal(GPSAlbumIndex.readLabels("More options for travel").title, "More options for travel");
+});
+
+test("a 300-item initial page exposes its continuation once and tracks declared totals", () => {
+    const inventory = GPSAlbumInventory;
+    const id = "paged";
+    const album = [id,"Spain"];
+    album[21] = 301;
+    const rows = Array.from({length:300}, (_,i) => [String(i),[null,10,10]]);
+    const initial = GPSMetadataNormalizer.normalizeAlbumPage([null,rows,"next",album]);
+    inventory.ingestPage(initial,"bootstrap");
+    assert.equal(inventory.summary(id).declaredCount,301);
+    assert.equal(inventory.takeContinuation(id),"next");
+    inventory.ingestPage(initial);
+    assert.equal(inventory.takeContinuation(id),null);
+    inventory.ingestPage(GPSMetadataNormalizer.normalizeAlbumPage([null,[["300",[null,10,10]]],"",album]));
+    assert.equal(inventory.summary(id).mediaCount,301);
+    assert.equal(inventory.takeContinuation(id),null);
+    assert.equal(JSON.stringify(inventory.summary(id)).includes("next"),false);
+    album[21] = 302;
+    inventory.ingestPage(GPSMetadataNormalizer.normalizeAlbumPage([null,[],"",album]));
+    assert.equal(inventory.summary(id).countChanged,true);
+});
+
+test("album labels preserve titles and read localized counts conservatively", () => {
+    const {readLabels} = GPSAlbumIndex;
+    for (const label of ["1.250 elementi", "1,250 items", "1\u202f250 foto e video", "1250 photos and videos"]) {
+        assert.deepEqual(readLabels("Roma, 2025", "Roma, 2025, " + label),
+            {title:"Roma, 2025", expectedCount:1250, countConflict:false});
+    }
+    assert.equal(readLabels("Album\n1 elemento").expectedCount, 1);
+    assert.equal(readLabels("Album, No items").expectedCount, 0);
+    assert.equal(readLabels("Album\nNessun elemento").expectedCount, 0);
+    for (const label of ["1,2 items","12.34 elementi","1.234,567 items","12 photos","2025"]) {
+        assert.equal(readLabels("Album\n" + label).expectedCount, null);
+    }
+});
+
+test("conflicting counts survive subsequent observations and prevent ordinary sync", () => {
+    const {readLabels, merge} = GPSAlbumIndex;
+    const first = readLabels("Spain\n30 items");
+    const richer = merge(first, readLabels("Spain"));
+    assert.equal(richer.expectedCount, 30);
+    const conflict = merge(merge(richer, readLabels("Spain\n31 elementi")), first);
+    assert.equal(conflict.expectedCount, null);
+    assert.equal(GPSAlbumInventory.assess({...conflict, mediaCount:30, terminalPageObserved:true}).state, "inconsistent");
+});
+
+test("index stability requires a ready bottom and resets on late arrivals", () => {
+    const page = {position:400, height:800, viewport:400, ready:true, atBottom:true, loading:false};
+    function sample(changes, count, cycles) {
+        let observation;
+        for (let i=0; i<cycles; i++) observation = GPSAlbumIndex.observe(observation, {...page,...changes}, count);
+        return observation;
+    }
+    assert.equal(sample({}, 2, 9).state, "stable");
+    assert.equal(sample({loading:true}, 2, 9).state, "running");
+    assert.equal(sample({loading:true}, 2, 25).state, "loading");
+    assert.equal(sample({ready:false}, 2, 25).state, "loading");
+    assert.equal(sample({atBottom:false}, 2, 25).state, "stalled");
+    assert.equal(sample({}, 0, 25).state, "empty");
+    const before = sample({}, 2, 8);
+    assert.equal(GPSAlbumIndex.observe(before, page, 3).stable, 0);
+    assert.equal(GPSAlbumIndex.observe(before, {...page,height:950}, 2).stable, 0);
 });
 
 test("scan sweep recovers a callback completed after DOMContentLoaded exactly once", () => {

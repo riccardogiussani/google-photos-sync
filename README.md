@@ -3,7 +3,7 @@
 A cross-browser extension for incremental synchronization
 of Google Photos albums to local Windows directories.
 
-**Current version: 0.4.4**
+**Current version: 0.5.3 (pending runtime validation)**
 
 ## Objectives
 
@@ -366,19 +366,39 @@ existing inventory scanner.
 
 Google Photos may load thumbnails during navigation.
 
-The preview never requests original media, calls the
-download manager, or creates or modifies anything in
-the synchronization root.
+Automatic preview and name resolution do not request original media,
+call the download manager, or modify the synchronization root.
 
-Expand an album to inspect remote entries and unmatched
-local filenames.
+Expand an album to inspect remote entries and unmatched local photos.
 
 A matching media receipt and local SHA-256 establish
 presence. A missing or empty target directory establishes
 absence.
 
-When unidentified local files could match remote items,
-the report marks them for review.
+### Existing folders and photo reconciliation
+
+The comparison considers local files with supported photo extensions.
+Sidecars, Windows metadata, temporary files, RAW files and videos remain
+untouched and do not block unrelated photos. Exact target names are checked
+case-insensitively. A modified file with a prior receipt stays under review.
+Two resolved remote names targeting the same file also require review.
+
+Expand an album to resolve original filenames for missing and ambiguous
+photos. When a receipt target disappeared, the preview can recognize a
+renamed file by checking same-size candidates against the recorded SHA-256.
+This local check does not change receipts. Without a trusted digest, a
+matching name or size is only a candidate. Unknown sizes keep all remaining
+unmatched photos in consideration. Inaccurate remote size metadata can
+hide a renamed copy.
+
+Use **Verifica foto locali con SHA-256** to check candidates explicitly.
+After confirmation, each eligible remote resource is downloaded into memory
+under the existing 24 MiB limit. Only identical bytes establish a receipt
+for the actual local filename. Verification never saves a photo, replaces a
+file or starts synchronization. A differing same-name file stays blocked.
+An unmatched photo with a free destination can be synchronized separately.
+Equality applies to the downloaded representation. Re-encoded copies may
+have different digests even when they look identical.
 
 Filename hints from undocumented metadata are advisory.
 A remote ID identifies items when a filename is unavailable.
@@ -391,15 +411,48 @@ album scans require review.
 A stable web list alone cannot certify that Google exposed
 every accessible album.
 
+### Index discovery and diagnostics
+
+Each personal or sharing index reports the requested route, redirects,
+distinct IDs seen there and newly discovered IDs across all routes.
+These are source counts, not ownership classifications. Repeated links
+retain previously observed titles and counts. Conflicting counts for the
+same ID block ordinary album synchronization for the current preview.
+The parser recognizes Italian and English totals, including grouped digits.
+
+The scanner prefers scrollable ancestors of album links. It samples every
+750 ms and requires eight unchanged intervals at the bottom of a ready,
+nonempty list without visible loading indicators. After 24 unchanged
+intervals it reports an empty list, pending loading or stalled scrolling.
+The hard limit is 1,000 observations per route. Background tab throttling
+can increase elapsed time. Loading detection uses visible ARIA indicators
+and cannot detect every pending request.
+
+Expand an album to inspect initial and RPC page counts, terminal evidence,
+repeated media IDs and continuation tokens, and rejected rows. Repetitions
+can result from normal overlap. The preview passes each new continuation
+to the temporary album tab once. Diagnostic summaries omit token values.
+Invalid frames, RPC payloads, unassigned pages and processing errors refer
+to the entire worker document. They cannot identify a specific missing page.
+
+In Brave, reload the extension and the source tab. Open a new preview,
+compare both index summaries with known albums, and inspect a large album.
+Check that repeated links contribute only once to the global total.
+For slow loading, verify that a visible busy indicator prevents a stable
+result. These checks require no photo transfers.
+
 The Stop button preserves completed comparisons.
 Closing the report discards it.
 
 ## Original filename resolution
 
 Open an album in the preview to resolve original filenames
-of missing items using metadata only.
+of missing and ambiguous photos using metadata only.
 
 Keep the original signed-in Google Photos tab open.
+If it closes, select **Riapri Google Foto per questa anteprima** at the
+top of the report. Wait for the new tab to load, verify the account,
+then collapse and reopen the album or restart its queue.
 
 The report joins batch metadata by media ID and tries
 per-item details for omitted records.
@@ -415,7 +468,9 @@ The album action handles missing supported photos.
 Expand the album and wait for original filenames.
 
 The button count includes missing supported photos with
-a resolved original name and supported photo resource.
+a resolved original name. JPEGs also need the album resource URL.
+Other supported photos, including HEIC, resolve the original by ID at
+transfer time. An eligible item can still lack an accessible original.
 
 Only clicking the synchronization button starts transfers.
 
@@ -424,8 +479,28 @@ Keep the report open.
 Each file is checked before transfer, verified after
 writing and reflected in the counts.
 
-An error stops that queue. Completed items remain present
-and outstanding items can be retried.
+### Queue outcomes
+
+Each album runs one sequential queue for synchronization or SHA-256
+verification. The latest run in that album shows processed and unprocessed
+counts, successes, conflicts, exclusions, errors and affected filenames.
+The report distinguishes newly saved files from verified existing ones.
+Verification distinguishes exact matches, different same-name files and
+other nonmatches. Items outside both queues are counted separately.
+Finishing a queue does not certify the entire album.
+
+An unavailable resource, a download failure, an invalid image format,
+an oversized file or a name conflict does not stop subsequent items.
+Non-JPEG transfers require a resolved original URL. Permission failures,
+lost browser or native messaging, changed destinations, disk or receipt
+errors, HTTP 401 or 429 and unexpected responses stop the queue.
+The failed item counts as attempted. A permission failure before dispatch
+leaves every item unprocessed. No automatic retries run.
+
+Successful transfers keep their receipts. Reopen the preview after a
+destination or inventory change. Otherwise use the album action again
+to retry eligible items. The report lasts until the next run for that
+album or until the preview closes.
 
 ### Synchronization workflow
 
@@ -534,8 +609,35 @@ progress.
 Complete means the observed terminal page and expected
 unique count agree.
 
-Without an expected count, terminal-unverified is not
-proof of completeness.
+### Album inventory checks
+
+The preview evaluates the exported album snapshot again after scrolling.
+Only a complete inventory enables ordinary album synchronization.
+
+| State | Evidence |
+| --- | --- |
+| complete | Terminal page and matching unique count, with no rejected normalized rows |
+| inconsistent | More IDs than expected or rejected rows in an observed album page |
+| incomplete | Missing terminal page or fewer IDs than expected |
+| unverified | Terminal page observed with no expected count |
+
+An inconsistent result takes precedence over other states. Even an empty
+album needs terminal evidence. A failed scan or changed album stops the
+comparison. Other unfinished inventories allow only an explicitly confirmed
+partial transfer of eligible photos. Each new partial queue needs confirmation.
+Single-photo transfers are independent of this album check.
+
+Matching counts cannot prove that every intermediate response was observed
+or that the web index exposed all albums. The scanner sees response tokens,
+without a reliable request-to-response chain.
+
+For manual validation in Brave, reload the extension and Google Photos.
+Open a new preview and compare a known album count with its displayed ratio.
+For an unverified album with eligible photos, cancel the partial action and
+check that no transfer starts. Confirm only in a dedicated test destination
+and check that the report still labels the outcome as partial.
+
+### Scan limits
 
 A stalled scan stops after roughly 12 seconds without
 progress; the overall limit is 300 iterations.
@@ -788,6 +890,38 @@ GooglePhotos Sync/
 - [ ] Automated periodic synchronization
 
 ## Changelog
+
+### 0.5.3
+
+- Ignore common menu labels and check album totals against index counts.
+- Follow observed album continuations in the temporary preview tab.
+- Scope loading indicators to the list and avoid repeated shared routes.
+- Identify JPEG substitutions for non-JPEG files, including PNG, with
+  source and response hostnames and byte counts.
+
+### 0.5.2
+
+- Allow original downloads from the exact HTTPS origin `lh3.google.com`
+  in both browser manifests, metadata resolution and the background worker.
+- Keep original URLs intact and retain native file signature and SHA-256 checks.
+
+### 0.5.1
+
+- Resolve non-JPEG originals independently of thumbnail availability.
+- Request personal item metadata without shared-album context and
+  read the original URL from positional and sparse responses.
+- Distinguish missing originals, blocked hosts and JPEG substitutions.
+  The standard download link is never substituted for an original.
+- Allow manual reconnection after the source tab closes.
+- Pending validation with real HEIC resources in Brave.
+
+### 0.5.0
+
+- Check terminal evidence and unique counts before ordinary album sync.
+- Report index coverage, duplicate observations and malformed responses.
+- Reconcile existing photos using receipts or explicit SHA-256 verification.
+- Continue after individual failures and summarize each album queue.
+- Pending validation in Brave and Firefox.
 
 ### 0.4.4
 

@@ -19,7 +19,8 @@
             const node = pending.pop();
             if (!Array.isArray(node)) continue;
             const rows = node[1];
-            if (node[3]?.[0] === albumId && Array.isArray(rows) && rows.length &&
+            if (node[3]?.[0] === albumId && Array.isArray(rows) &&
+                (rows.length || (node[3][21] === 0 && node[2] === "")) &&
                 rows.every(row => Array.isArray(row) && typeof row[0] === "string" &&
                     row[0] && Array.isArray(row[1]) && Number.isFinite(row[1][1]) &&
                     Number.isFinite(row[1][2]))) {

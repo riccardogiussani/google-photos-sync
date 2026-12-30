@@ -2,6 +2,26 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const lookup = require("../extension/src/ui/preview-names.js");
 
+test("HEIC originals retain the exact HTTPS download URL on lh3.google.com", () => {
+    const original = "https://lh3.google.com/pw/example=d?key=example";
+    assert.deepEqual(lookup.originalResource({original}),{url:original});
+    for (const host of ["http://lh3.google.com","https://lh3.google.com.example.org",
+        "https://user@lh3.google.com","https://lh3.google.com:8443"]) {
+        assert.equal(lookup.originalResource({original:host + "/photo"}).url, undefined);
+    }
+});
+
+test("only trusted original URLs are accepted and diagnostics omit URL secrets", () => {
+    const original = "https://photos.fife.usercontent.google.com/pw/example?key=private";
+    assert.deepEqual(lookup.originalResource({original}),{url:original});
+    assert.match(lookup.originalResource({standardAvailable:true}).error,/standard/);
+    const blocked = lookup.originalResource({original:"https://example.org/photo?key=private"});
+    assert.equal(blocked.url,undefined);
+    assert.match(blocked.error,/example.org/);
+    assert.doesNotMatch(blocked.error,/private/);
+    assert.equal(lookup.originalResource({original:"http://lh3.googleusercontent.com/p"}).url,undefined);
+});
+
 test("preview resolves 16 missing names by ID using metadata only", async () => {
     global.location = new URL("https://photos.google.com/u/0/albums");
     global.window = {WIZ_global_data:{SNlM0e:"test",eptZe:"/u/0/_/PhotosUi/",FdrFJe:"1",cfb2h:"test"}};

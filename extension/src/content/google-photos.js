@@ -8,6 +8,8 @@
         albumPagesReceived: 0,
         mediaDetailsReceived: 0,
         unidentifiedAlbumPages: 0,
+        invalidFrames: 0,
+        invalidPayloads: 0,
         errors: 0
     };
 
@@ -41,7 +43,7 @@
         return name;
     }
 
-    function discoverAlbums() {
+    function discoverAlbums(anchors) {
         const albums = new Map();
 
         for (const anchor of document.querySelectorAll("a[href]")) {
@@ -55,33 +57,12 @@
 
             if (!match) continue;
 
-            const rawTitle =
-                anchor.getAttribute("aria-label") ||
-                anchor.innerText.trim() ||
-                anchor.title ||
-                "";
-
-            const lines = rawTitle
-                .split("\n")
-                .map(line => line.trim())
-                .filter(Boolean);
-
-            const countLine = lines.find(
-                line => /^\d+\s+element[oi]$/.test(line)
-            );
-
-            const expectedCount = countLine
-                ? parseInt(countLine, 10)
-                : lines.includes("Nessun elemento")
-                    ? 0
-                    : null;
-
-            albums.set(match[1], {
+            anchors?.push(anchor);
+            albums.set(match[1], GPSAlbumIndex.merge(albums.get(match[1]), {
                 id: match[1],
-                title: lines[0] || "Untitled",
-                expectedCount,
+                ...GPSAlbumIndex.readLabels(anchor.innerText, anchor.getAttribute("aria-label"), anchor.title),
                 url: url.href
-            });
+            }));
         }
 
         return Array.from(albums.values());
@@ -115,7 +96,7 @@
 
             diagnostics.responsesReceived++;
 
-            for (const rpc of GPSRpcParser.parse(body)) {
+            for (const rpc of GPSRpcParser.parse(body, diagnostics)) {
                 if (rpc.method === "snAcKc") {
                     const page =
                         GPSMetadataNormalizer.normalizeAlbumPage(
@@ -155,13 +136,31 @@
         GPSAlbumInventory.ingestPage(page, "bootstrap"));
     
     function progress() {
-        const album = GPSAlbumInventory.snapshot().find(a => a.id === scan.albumId);
-        return { ...scan, mediaCount: album?.mediaCount ?? 0,
-            pagesReceived: album?.pagesReceived ?? 0,
-            terminalPageObserved: album?.terminalPageObserved ?? false };
+        const current = {...scan, ...GPSAlbumInventory.summary(scan.albumId)};
+        if (current.declaredCount != null) {
+            current.countConflict ||= current.countChanged ||
+                (current.expectedCount != null && current.expectedCount !== current.declaredCount);
+            current.expectedCount ??= current.declaredCount;
+        }
+        // Late RPC replies can change the count between polling and export.
+        if (scan.state === "finished") {
+            return {...current, ...GPSAlbumInventory.assess(current)};
+        }
+        return current;
     }
 
-    function scrollTarget() {
+    function scrollTarget(anchors = []) {
+        // Prefer the nearest scrollable ancestor shared by the most album cards.
+        const containers = new Map();
+        for (const anchor of anchors) {
+            for (let e = anchor.parentElement; e; e = e.parentElement) {
+                if (e.clientHeight <= 100 || e.scrollHeight <= e.clientHeight + 1) continue;
+                if (e !== document.scrollingElement && !/auto|scroll/.test(getComputedStyle(e).overflowY)) continue;
+                containers.set(e, (containers.get(e) ?? 0) + 1);
+                break;
+            }
+        }
+        if (containers.size) return [...containers].sort((a,b) => b[1] - a[1])[0][0];
         const candidates = [document.scrollingElement, ...document.querySelectorAll("main, div")]
             .filter(e => e && e.clientHeight > 100 && e.scrollHeight > e.clientHeight + 10)
             .filter(e => e === document.scrollingElement || /auto|scroll/.test(getComputedStyle(e).overflowY));
@@ -175,33 +174,39 @@
                 if (token !== generation) return;
                 if (albumId() !== id) throw new Error("Album changed");
                 const p = progress();
-                if (p.terminalPageObserved && p.expectedCount !== null && p.mediaCount === p.expectedCount) {
-                    scan.state = "complete"; return;
+                const verdict = GPSAlbumInventory.assess(p);
+                if (verdict.state === "complete" || (verdict.state === "inconsistent" && p.terminalPageObserved)) {
+                    scan.state = "finished"; return;
                 }
-                const target = scrollTarget();
+                const target = scrollTarget(document.querySelectorAll('a[href*="/photo/"]'));
                 const signature = `${p.mediaCount}:${p.pagesReceived}:${target?.scrollTop}:${target?.scrollHeight}`;
                 stalled = signature === last ? stalled + 1 : 0;
                 last = signature;
                 if (stalled >= 12) {
-                    scan.state = p.terminalPageObserved ? "terminal-unverified" : "incomplete";
-                    scan.reason = "No further progress"; return;
+                    scan.state = "finished";
+                    scan.stopReason = "Scansione senza avanzamento";
+                    return;
                 }
                 if (target) target.scrollTop = Math.min(target.scrollHeight, target.scrollTop + Math.max(200, target.clientHeight * 0.85));
                 await sleep(1000);
             }
-            scan.state = "incomplete"; scan.reason = "Time limit reached";
+            if (token !== generation) return;
+            scan.state = "finished";
+            scan.stopReason = "Limite di tempo raggiunto";
         } catch (error) {
             if (token === generation) { scan.state = "error"; scan.reason = error.message; }
         }
     }
 
-    function startScan(expectedCount) {
+    function startScan(expectedCount, countConflict = false) {
         const id = albumId();
         if (!id) throw new Error("Open an album first");
         if (scan.state === "running") throw new Error("Scan already running");
         if (expectedCount !== null && expectedCount !== undefined && (!Number.isSafeInteger(expectedCount) || expectedCount < 0)) throw new Error("Invalid expected count");
         bootstrap.sweep();
-        scan = { state: "running", albumId: id, expectedCount: expectedCount ?? discoverAlbums().find(a => a.id === id)?.expectedCount ?? null };
+        const local = discoverAlbums().find(a => a.id === id);
+        scan = {state:"running", albumId:id, countConflict,
+            expectedCount:countConflict ? null : expectedCount ?? local?.expectedCount ?? null};
         void runScan(id, ++generation);
         return progress();
     }
@@ -217,12 +222,24 @@
                         break;
 
                     case "PREVIEW_INDEX": {
-                        const scroller = scrollTarget();
+                        const anchors = [];
+                        const albums = discoverAlbums(anchors);
+                        const scroller = scrollTarget(anchors) ?? document.scrollingElement;
+                        const position = scroller?.scrollTop ?? 0;
+                        const viewport = scroller?.clientHeight ?? 0;
+                        const height = scroller?.scrollHeight ?? 0;
                         const links = Array.from(document.querySelectorAll("a[href]"), a => a.href)
                             .filter(h => /^https:\/\/photos\.google\.com\/(?:u\/\d+\/)?(?:albums|sharing|sharedalbum|updates)\/?(?:[?#]|$)/.test(h));
-                        data = {albums: discoverAlbums(), links, path: location.pathname,
+                        data = {albums, links, path: location.pathname,
                             ready: document.readyState === "complete",
-                            position: scroller?.scrollTop || 0, height: scroller?.scrollHeight || 0};
+                            loading: Array.from((scroller ?? document).querySelectorAll('[aria-busy="true"], [role="progressbar"]'))
+                                .some(element => {
+                                    const rect = element.getBoundingClientRect();
+                                    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 &&
+                                        rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth &&
+                                        getComputedStyle(element).visibility === "visible";
+                                }) || scroller?.getAttribute("aria-busy") === "true",
+                            position, viewport, height, atBottom:viewport > 0 && position + viewport >= height - 2};
                         if (message.advance && scroller) scroller.scrollTop += Math.max(200, scroller.clientHeight * 0.8);
                         break;
                     }
@@ -250,9 +267,21 @@
                         }
                         break;
                     }
+                    case "NEXT_ALBUM_PAGE": {
+                        if (scan.state !== "running" || message.albumId !== scan.albumId || albumId() !== scan.albumId) {
+                            data = null;
+                            break;
+                        }
+                        data = GPSAlbumInventory.takeContinuation(scan.albumId);
+                        break;
+                    }
                     case "PREVIEW_ALBUM_MEDIA": {
-                        const album = GPSAlbumInventory.snapshot().find(a => a.id === albumId());
-                        data = album && {...album,media:album.media.map(item => ({
+                        if (!message.albumId || message.albumId !== scan.albumId || albumId() !== scan.albumId) {
+                            throw new Error("Album cambiato durante la scansione");
+                        }
+                        if (scan.state !== "finished") throw new Error(scan.reason || "Scansione interrotta");
+                        const album = GPSAlbumInventory.snapshot().find(a => a.id === scan.albumId);
+                        data = {...progress(), network:{...diagnostics}, media:(album?.media ?? []).map(item => ({
                             ...item,downloadUrl:GPSMetadataNormalizer.getPhotoDownloadUrl(item.id)
                         }))};
                         break;
@@ -262,7 +291,7 @@
                         break;
 
                     case "START_SCAN":
-                        data = startScan(message.expectedCount);
+                        data = startScan(message.expectedCount, message.countConflict);
                         break;
                     case "SCAN_PROGRESS":
                         data = progress();
