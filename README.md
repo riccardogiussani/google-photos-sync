@@ -21,50 +21,33 @@ Albums whose names start with a year go in that year's folder.
 
 You need Windows x64 and a current version of Brave or Chrome.
 From [GitHub Releases](https://github.com/riccardogiussani/google-photos-sync/releases),
-download `setup.exe` and the matching
-`GooglePhotosSync-Chromium-<version>.zip`. Go is only required to build
-from source.
+download `GooglePhotosSync-<version>-Windows-x64.zip` and extract it.
+Keep `setupGooglePhotosSync.exe` and `GooglePhotosSyncExtension.zip` in
+the same folder. Go is only required to build from source.
 
-### 1. Register the native host
-
-Close any browsers using GooglePhotos Sync and double-click `setup.exe`.
-It installs and registers the host for your Windows user at
-`%LOCALAPPDATA%\GooglePhotosSync\GooglePhotosSync.exe`. The browser
-starts the host when needed.
-
-If the setup needs troubleshooting, open PowerShell in the download folder
-and run this command to see any errors:
-
-```powershell
-.\setup.exe --install
-```
-
-### 2. Load the extension
-
-1. Extract the ZIP to a folder you want to keep (e.g., `%LOCALAPPDATA%\GooglePhotosSync\extension\`).
+1. Close Brave or Chrome if it is open, then double-click
+   `setupGooglePhotosSync.exe`. Setup registers the host, extracts the
+   extension, and opens `%LOCALAPPDATA%\GooglePhotosSync` in File Explorer.
 2. Open `brave://extensions` in Brave or `chrome://extensions` in Chrome.
-3. Enable **Developer mode** and select **Load unpacked**.
-4. Select the extracted folder containing `manifest.json`. Keep it in place while you use the extension.
+3. Enable **Developer mode**, choose **Load unpacked**, and select
+   `%LOCALAPPDATA%\GooglePhotosSync\extension`. This is the folder named
+   `extension` inside the folder opened by setup.
 
-### 3. Choose a destination and sync
+### Choose a destination and sync
 
 Open Google Photos, sign in, and open the extension popup. In
-**Impostazioni**, select an existing local folder and save it. Press
-**Sincronizza** and grant the requested Google export permissions if
-prompted.
+**Settings** (**Impostazioni**), select an existing local folder and save
+it. Press **Sync** (**Sincronizza**) and grant the Google export permissions
+if prompted.
 
 ## Build from source
 
 With Go 1.21 or later on Windows, run from the repository root:
 
 ```powershell
-.\scripts\build.ps1
-go build -trimpath -o .\dist\setup.exe .\native\main.go
+.\scripts\build-release.ps1
 ```
 
-Follow the installation steps above using the executable in `dist` and
-the extension folder `dist/chromium`. For temporary testing in Firefox,
-select **Load Temporary Add-on** at `about:debugging#/runtime/this-firefox`
-and choose `dist/firefox/manifest.json`.
+The script writes the release ZIP under `dist/release`.
 
 [Privacy policy](PRIVACY.md)

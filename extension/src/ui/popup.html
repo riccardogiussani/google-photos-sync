@@ -10,26 +10,28 @@
     <header>
         <h1>GooglePhotos Sync</h1>
         <button id="settings" class="icon-button" type="button" aria-label="Impostazioni"
-                aria-expanded="false" aria-controls="preferences" title="Impostazioni">
+                aria-expanded="false" aria-controls="preferences" title="Impostazioni" data-label-en="Settings">
             <span aria-hidden="true">⚙</span>
         </button>
     </header>
 
-    <section id="preferences" hidden aria-label="Impostazioni">
+    <section id="preferences" hidden aria-label="Impostazioni" data-label-en="Settings">
         <form id="destination">
-            <label for="rootPath">Cartella di destinazione</label>
+            <label for="rootPath" data-en="Destination folder">Cartella di destinazione</label>
             <input id="rootPath" type="text" required spellcheck="false">
-            <button type="submit" class="text-button">Salva</button>
+            <button type="submit" class="text-button" data-en="Save">Salva</button>
         </form>
-        <button id="review" type="button" class="text-button">Verifica copie locali</button>
+        <button id="review" type="button" class="text-button" data-en="Verify local copies">Verifica copie locali</button>
         <p id="settingsStatus" role="status"></p>
     </section>
 
     <main>
-        <button id="sync" class="primary-button" type="button">Sincronizza</button>
+        <button id="sync" class="primary-button" type="button" data-en="Sync">Sincronizza</button>
+        <button id="stopSync" class="text-button" type="button" hidden data-en="Stop">Ferma</button>
         <p id="status" role="status"></p>
-        <ul id="albums" aria-label="Avanzamento degli album" hidden></ul>
+        <ul id="albums" aria-label="Avanzamento degli album" data-label-en="Album progress" hidden></ul>
     </main>
+    <script src="ui-language.js"></script>
     <script src="popup.js"></script>
 </body>
 </html>

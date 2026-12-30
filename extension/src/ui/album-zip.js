@@ -15,7 +15,7 @@ async function prepareAlbumZIP(tabId, albumHref, ids, guard) {
         const [reply] = await api.scripting.executeScript({target:{tabId}, world:"MAIN",
             func:lookupAlbumFilenames, args:[ids, albumHref, mode]});
         if (!reply?.result || reply.result.error) {
-            throw new Error(reply?.result?.error || "Nessuna risposta dal servizio di esportazione.");
+            throw new Error(uiDetail(reply?.result?.error) || ui("Nessuna risposta dal servizio di esportazione.", "No response from the export service."));
         }
         return reply.result;
     }
@@ -27,10 +27,10 @@ async function prepareAlbumZIP(tabId, albumHref, ids, guard) {
         status = await request("zip-status", [job]);
         if (status.pending) await new Promise(resolve => setTimeout(resolve, 2000));
     } while (status.pending && Date.now() < exportLimit);
-    if (status.pending) throw new Error("Google Foto non ha preparato lo ZIP in tempo.");
+    if (status.pending) throw new Error(ui("Google Foto non ha preparato lo ZIP in tempo.", "Google Photos did not prepare the ZIP in time."));
     const url = albumExportURL(status.archive);
     if (!url || !Number.isSafeInteger(status.bytes) || status.bytes <= 0) {
-        throw new Error("Google Foto ha restituito un link o una dimensione ZIP non valida.");
+        throw new Error(ui("Google Foto ha restituito un link o una dimensione ZIP non valida.", "Google Photos returned an invalid ZIP link or size."));
     }
 
     return {url, bytes:status.bytes};
@@ -45,11 +45,11 @@ function sendZIPRequest(port, message) {
         function onMessage(reply) {
             cleanup();
             if (reply?.ok) resolve(reply);
-            else reject(new Error(reply?.error || "Risposta dell’host ZIP non valida."));
+            else reject(new Error(uiDetail(reply?.error) || ui("Risposta dell’host ZIP non valida.", "Invalid response from the ZIP host.")));
         }
         function onDisconnect() {
             cleanup();
-            reject(new Error(api.runtime.lastError?.message || port.error?.message || "Connessione all’host ZIP interrotta."));
+            reject(new Error(api.runtime.lastError?.message || port.error?.message || ui("Connessione all’host ZIP interrotta.", "Connection to the ZIP host was interrupted.")));
         }
         port.onMessage.addListener(onMessage);
         port.onDisconnect.addListener(onDisconnect);
@@ -58,7 +58,7 @@ function sendZIPRequest(port, message) {
     });
 }
 
-async function downloadAlbumZIP(tabId, albumHref, target, progress, ids = [], guard = () => {}) {
+async function downloadAlbumZIP(tabId, albumHref, target, progress, ids = [], guard = () => {}, signal) {
     const {url, bytes} = await prepareAlbumZIP(tabId, albumHref, ids, guard);
     guard();
     const blockSize = 512 * 1024;
@@ -68,14 +68,15 @@ async function downloadAlbumZIP(tabId, albumHref, target, progress, ids = [], gu
     let archive;
     try {
         port = api.runtime.connectNative("it.googlephotos.sync");
-        const response = await fetch(url, {credentials:"include", signal:AbortSignal.timeout(30 * 60_000)});
+        const timeout = AbortSignal.timeout(30 * 60_000);
+        const response = await fetch(url, {credentials:"include", signal:signal ? AbortSignal.any([signal,timeout]) : timeout});
         if (response.status !== 200 || !response.body) {
             await response.body?.cancel();
-            throw new Error("Scaricamento ZIP: HTTP " + response.status);
+            throw new Error(ui("Scaricamento ZIP: HTTP ", "ZIP download: HTTP ") + response.status);
         }
         reader = response.body.getReader();
         ({archive} = await sendZIPRequest(port, {op:"beginAlbumZIP", ...target, archiveBytes:bytes}));
-        await progress("Scaricamento ZIP", 0);
+        await progress(ui("Scaricamento ZIP", "Downloading ZIP"), 0);
         let percent = 0;
         while (true) {
             guard();
@@ -94,14 +95,15 @@ async function downloadAlbumZIP(tabId, albumHref, target, progress, ids = [], gu
             const nextPercent = Math.floor(received * 100 / bytes);
             if (nextPercent !== percent) {
                 percent = nextPercent;
-                await progress("Scaricamento ZIP", Math.min(0.99, percent / 100));
+                await progress(ui("Scaricamento ZIP", "Downloading ZIP"), Math.min(0.99, percent / 100));
             }
         }
-        if (received !== bytes) throw new Error("Archivio ZIP incompleto.");
-        await progress("Estrazione ZIP…", 0.99);
+        if (received !== bytes) throw new Error(ui("Archivio ZIP incompleto.", "Incomplete ZIP archive."));
+        await progress(ui("Estrazione ZIP…", "Extracting ZIP…"), 0.99);
+        guard();
         return await sendZIPRequest(port, {op:"finishAlbumZIP"});
     } catch (error) {
-        if (archive) throw new Error(error.message + " · Archivio temporaneo: " + archive);
+        if (archive) throw Object.assign(new Error(error.message + ui(" · Archivio temporaneo: ", " · Temporary archive: ") + archive), {archive});
         throw error;
     } finally {
         port?.disconnect();

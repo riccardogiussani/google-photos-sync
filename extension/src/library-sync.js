@@ -1,16 +1,18 @@
 "use strict";
 
-async function syncLibrary(tab, state, publish) {
+async function syncLibrary(tab, state, publish, signal) {
+    const check = () => signal.throwIfAborted();
+    check();
     const url = new URL(tab.url);
-    if (url.origin !== "https://photos.google.com") throw new Error("Apri Google Foto per scegliere l’account.");
+    if (url.origin !== "https://photos.google.com") throw new Error(ui("Apri Google Foto per scegliere l’account.", "Open Google Photos to choose the account."));
     const account = url.pathname.match(/^\/u\/(\d+)(?:\/|$)/)?.[1] || "";
     const setStatus = text => {
-        if (state.status === text) return;
+        if (signal.aborted || state.status === text) return;
         state.status = text;
         void publish().catch(() => {});
     };
     const library = createAlbumLibrary({account, getStoreId:() => tab.cookieStoreId,
-        getWindowId:() => tab.windowId, check:() => {}, onProgress:setStatus});
+        getWindowId:() => tab.windowId, check, onProgress:setStatus});
     const {root} = await library.native({op:"settings"});
     const albums = await library.discover();
     const stored = await api.storage.local.get(null);
@@ -29,13 +31,14 @@ async function syncLibrary(tab, state, publish) {
     const usedTitles = new Set();
     let completed = 0, review = 0, failed = 0;
     for (const [index, entry] of albums.entries()) {
-        setStatus("Album " + (index + 1) + " di " + albums.length);
+        check();
+        setStatus("Album " + (index + 1) + ui(" di ", " of ") + albums.length);
         let item;
         try {
             const album = await library.readAlbum(entry);
-            if (!album.title || album.title === "Untitled") throw new Error("Titolo album sconosciuto.");
+            if (!album.title || album.title === "Untitled") throw new Error(ui("Titolo album sconosciuto.", "Unknown album title."));
             const titleKey = album.title.toLowerCase();
-            if (usedTitles.has(titleKey)) throw new Error("Un altro album usa lo stesso nome locale.");
+            if (usedTitles.has(titleKey)) throw new Error(ui("Un altro album usa lo stesso nome locale.", "Another album uses the same local name."));
             usedTitles.add(titleKey);
             if (album.state !== "complete" || !album.expectedCount) {
                 if (album.state !== "complete") review++;
@@ -47,12 +50,12 @@ async function syncLibrary(tab, state, publish) {
             const absent = first.status === "missing";
             let rows = [];
             await library.openPage(entry.url, async (current, tabId) => {
-                if (library.accountPath(current).split("/").pop() !== entry.id) throw new Error("Collegamento album cambiato.");
+                if (library.accountPath(current).split("/").pop() !== entry.id) throw new Error(ui("Collegamento album cambiato.", "The album link changed."));
                 if (!absent) {
                     const files = [...(first.files || [])];
                     for (let page = first, offset = 256; page.more; offset += 256) {
                         page = await library.native({op:"list",...target,offset});
-                        if (page.status !== "directory") throw new Error("Cartella album cambiata.");
+                        if (page.status !== "directory") throw new Error(ui("Cartella album cambiata.", "The album folder changed."));
                         files.push(...(page.files || []));
                     }
                     const history = receipts.get(JSON.stringify([entry.id, album.title])) || new Map();
@@ -60,11 +63,12 @@ async function syncLibrary(tab, state, publish) {
                         filename => library.native({op:"probe",...target,filename}));
                     const pending = comparison.rows.filter(row => row.state !== "Presente" && !row.conflict);
                     for (let offset = 0; offset < pending.length; offset += 32) {
+                        check();
                         const batch = pending.slice(offset, offset + 32);
                         const [reply] = await api.scripting.executeScript({target:{tabId},world:"MAIN",
                             func:lookupAlbumFilenames,args:[batch.map(row => row.id),current.href,"names"]});
                         if (!reply?.result || reply.result.error) {
-                            throw new Error(reply?.result?.error || "Nomi originali non disponibili.");
+                            throw new Error(uiDetail(reply?.result?.error) || ui("Nomi originali non disponibili.", "Original filenames unavailable."));
                         }
                         const names = new Map(reply.result.names);
                         for (const row of batch) {
@@ -81,13 +85,14 @@ async function syncLibrary(tab, state, publish) {
                 }
 
                 const total = absent ? album.expectedCount : rows.length;
-                item = {title:album.title, phase:"Preparazione ZIP…", fraction:null, status:"running"};
+                item = {title:album.title, phase:ui("Preparazione ZIP…", "Preparing ZIP…"), fraction:null, status:"running"};
                 state.albums.push(item);
                 await publish();
                 let imported = 0;
                 const retained = [];
                 const batchSize = 500;
                 for (let offset = 0; offset < (absent ? 1 : rows.length); offset += batchSize) {
+                    check();
                     const batch = rows.slice(offset, offset + batchSize);
                     const expected = absent ? total : batch.length;
                     const reply = await downloadAlbumZIP(tabId, current.href,
@@ -95,25 +100,37 @@ async function syncLibrary(tab, state, publish) {
                             item.phase = phase;
                             item.fraction = Math.min(0.99, (imported + fraction * expected) / total);
                             await publish();
-                        }, batch.map(row => row.id));
-                    if (reply.imported !== expected) throw new Error("Estrazione non confermata dall’host.");
+                        }, batch.map(row => row.id), check, signal);
+                    if (reply.imported !== expected) throw new Error(ui("Estrazione non confermata dall’host.", "The host did not confirm extraction."));
                     if (reply.archive) retained.push(reply.archive);
                     const saved = {};
                     for (const row of batch) {
                         const digest = reply.digests?.[row.name];
-                        if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error("Verifica del file estratto non confermata.");
+                        if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error(ui("Verifica del file estratto non confermata.", "The extracted file could not be verified."));
                         saved["receipt:" + JSON.stringify([root, entry.id, row.id, album.title, row.name])] = digest;
                     }
                     if (batch.length) await api.storage.local.set(saved);
                     imported += expected;
                 }
-                item.phase = imported + " file · " + (retained.length ? "ZIP conservato in " + retained.join(" · ") : "ZIP rimosso");
+                const archiveStatus = retained.length
+                    ? ui("ZIP conservato in ", "ZIP kept at ") + retained.join(" · ")
+                    : ui("ZIP rimosso", "ZIP removed");
+                item.phase = imported + ui(" file · ", " files · ") + archiveStatus;
                 item.fraction = 1;
                 item.status = "done";
                 completed++;
                 await publish();
             });
         } catch (error) {
+            if (signal.aborted) {
+                if (item) {
+                    item.status = "stopped";
+                    item.fraction ??= 0;
+                    item.phase = ui("Fermato", "Stopped");
+                    if (error.archive) item.phase += ui(" · Archivio temporaneo: ", " · Temporary archive: ") + error.archive;
+                }
+                check();
+            }
             failed++;
             if (!item) {
                 item = {title:entry.title, fraction:0};
@@ -125,8 +142,9 @@ async function syncLibrary(tab, state, publish) {
             await publish();
         }
     }
-    const summary = [completed ? "Album sincronizzati: " + completed : "Nessun album sincronizzato"];
-    if (review) summary.push("Da verificare: " + review);
-    if (failed) summary.push("Errori: " + failed);
+    check();
+    const summary = [completed ? ui("Album sincronizzati: ", "Albums synced: ") + completed : ui("Nessun album sincronizzato", "No albums synced")];
+    if (review) summary.push(ui("Da verificare: ", "Needs review: ") + review);
+    if (failed) summary.push(ui("Errori: ", "Errors: ") + failed);
     state.status = summary.join(" · ");
 }

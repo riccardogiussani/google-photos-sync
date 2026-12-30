@@ -58,6 +58,7 @@
     "background": {
         "scripts": [
             "sync.js",
+            "ui/ui-language.js",
             "content/album-index.js",
             "ui/preview-compare.js",
             "ui/preview-names.js",

@@ -1,31 +1,42 @@
 const api = globalThis.browser ?? globalThis.chrome;
 if (typeof importScripts === "function") {
-    importScripts("content/album-index.js", "ui/preview-compare.js", "ui/preview-names.js",
+    importScripts("ui/ui-language.js", "content/album-index.js", "ui/preview-compare.js", "ui/preview-names.js",
         "ui/album-library.js", "ui/album-zip.js", "library-sync.js");
 }
 const host = "it.googlephotos.sync";
 let busy = false;
 let libraryRun;
+let stopLibraryRun;
 
 function startLibrarySync(tabId) {
     if (libraryRun || busy) return;
-    const state = {running:true, status:"Ricerca album…", albums:[]};
+    const controller = new AbortController();
+    const stopped = ui("Sincronizzazione fermata.", "Sync stopped.");
+    const state = {running:true, status:ui("Ricerca album…", "Finding albums…"), albums:[]};
     let writes = Promise.resolve();
     const publish = () => {
         const snapshot = structuredClone(state);
         writes = writes.catch(() => {}).then(() => api.storage.session.set({librarySync:snapshot}));
         return writes;
     };
+    stopLibraryRun = () => {
+        if (controller.signal.aborted) return;
+        state.stopping = true;
+        state.status = ui("Arresto della sincronizzazione…", "Stopping sync…");
+        controller.abort(new Error(stopped));
+        void publish().catch(console.error);
+    };
     libraryRun = (async () => {
         try {
             await publish();
-            await syncLibrary(await api.tabs.get(tabId), state, publish);
+            await syncLibrary(await api.tabs.get(tabId), state, publish, controller.signal);
         } catch (error) {
-            state.status = error.message;
+            state.status = controller.signal.aborted ? stopped : error.message;
         } finally {
             state.running = false;
+            state.stopping = false;
             try { await publish(); }
-            finally { libraryRun = undefined; }
+            finally { libraryRun = stopLibraryRun = undefined; }
         }
     })();
     libraryRun.catch(console.error);
@@ -139,20 +150,27 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
         respond({running:!!libraryRun});
         return;
     }
+    if (popup && message.type === "STOP_LIBRARY_SYNC") {
+        stopLibraryRun?.();
+        respond({stopping:!!stopLibraryRun});
+        return;
+    }
     if (popup && message.type === "LIBRARY_SYNC_STATUS") {
         api.storage.session.get("librarySync").then(({librarySync}) => {
             if (librarySync?.running && !libraryRun) {
                 librarySync.running = false;
-                librarySync.status = "Sincronizzazione interrotta. Premi Sincronizza per riprovare.";
+                librarySync.stopping = false;
+                librarySync.status = ui("Sincronizzazione interrotta. Premi Sincronizza per riprovare.",
+                    "Sync interrupted. Select Sync to try again.");
                 for (const album of librarySync.albums) {
                     if (album.status === "running") {
                         album.status = "error";
-                        album.phase = "Interrotto";
+                        album.phase = ui("Interrotto", "Interrupted");
                         album.fraction ??= 0;
                     }
                 }
             }
-            respond(librarySync);
+            respond(librarySync ?? {});
         }).catch(error => respond({status:error.message, albums:[]}));
         return true;
     }

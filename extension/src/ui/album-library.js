@@ -15,7 +15,7 @@ function createAlbumLibrary({account, getStoreId, getWindowId = () => undefined,
     async function message(type, extra = {}) {
         check();
         const reply = await api.tabs.sendMessage(worker, {type,...extra});
-        if (!reply?.success) throw new Error(reply?.error || "Scheda Google Foto non disponibile");
+        if (!reply?.success) throw new Error(uiDetail(reply?.error) || ui("Scheda Google Foto non disponibile", "Google Photos tab unavailable"));
         return reply.data;
     }
     async function openPage(url, task) {
@@ -36,17 +36,19 @@ function createAlbumLibrary({account, getStoreId, getWindowId = () => undefined,
                 }
                 await sleep(500);
             }
-            throw new Error("Pagina non disponibile per questo account");
+            throw new Error(ui("Pagina non disponibile per questo account", "Page unavailable for this account"));
         } finally {await closeWorker();}
     }
     async function native(payload) {
+        check();
         const reply = await api.runtime.sendNativeMessage("it.googlephotos.sync", payload);
-        if (!reply.ok) throw new Error(reply.error);
+        check();
+        if (!reply?.ok) throw new Error(uiDetail(reply?.error) || ui("Host locale non disponibile.", "Native host unavailable."));
         return reply;
     }
     function accountPath(url) {
         const actual = url.pathname.match(/^\/u\/(\d+)(?:\/|$)/)?.[1];
-        if (actual && account && actual !== account) throw new Error("Cambio account rilevato");
+        if (actual && account && actual !== account) throw new Error(ui("Cambio account rilevato", "Google account changed"));
         return url.pathname.replace(/^\/u\/\d+(?=\/)/,"").replace(/\/$/,"");
     }
     async function discover() {
@@ -57,29 +59,29 @@ function createAlbumLibrary({account, getStoreId, getWindowId = () => undefined,
             if (visited.has(route)) continue;
             const found = new Set();
             const initialSize = albums.size;
-            const source = route === "/albums" ? "Personali" : "Condivisi";
+            const source = route === "/albums" ? ui("Personali", "Personal") : ui("Condivisi", "Shared");
             const status = {textContent:source + " · " + route};
             const outcomes = {
-                stable:"Fondo stabile, copertura non garantita",
-                loading:"Elenco parziale, caricamento ancora in corso",
-                stalled:"Elenco parziale, scorrimento bloccato prima del fondo",
-                empty:"Nessun album visibile, copertura non verificabile",
-                limit:"Elenco parziale, limite di scorrimento raggiunto"
+                stable:ui("Fondo stabile, copertura non garantita", "Reached a stable end of the list; coverage unconfirmed"),
+                loading:ui("Elenco parziale, caricamento ancora in corso", "Partial list, still loading"),
+                stalled:ui("Elenco parziale, scorrimento bloccato prima del fondo", "Partial list, scrolling stalled"),
+                empty:ui("Nessun album visibile, copertura non verificabile", "No albums visible; coverage unconfirmed"),
+                limit:ui("Elenco parziale, limite di scorrimento raggiunto", "Partial list, scroll limit reached")
             };
-            onProgress("Ricerca album…");
+            onProgress(ui("Ricerca album…", "Finding albums…"));
             try {
                 await openPage(site + prefix + route, async current => {
                     const actual = accountPath(current);
-                    if (!/^\/(albums|sharing|sharedalbum|updates)$/.test(actual)) throw new Error("Indice non riconosciuto");
+                    if (!/^\/(albums|sharing|sharedalbum|updates)$/.test(actual)) throw new Error(ui("Indice non riconosciuto", "Unrecognized album index"));
                     if (actual !== route) status.textContent += " → " + actual;
                     if (visited.has(actual)) {
-                        status.textContent += " · Indice già esaminato";
+                        status.textContent += ui(" · Indice già esaminato", " · Index already checked");
                         return;
                     }
                     let observation;
                     for (let i=0;i<1000;i++) {
                         const page = await message("PREVIEW_INDEX",{advance:true});
-                        if (accountPath(new URL(page.path,site)) !== actual) throw new Error("Indice cambiato");
+                        if (accountPath(new URL(page.path,site)) !== actual) throw new Error(ui("Indice cambiato", "The album index changed"));
                         for (const entry of page.albums) {
                             const url = new URL(entry.url);
                             if (url.origin !== site) continue;
@@ -94,11 +96,11 @@ function createAlbumLibrary({account, getStoreId, getWindowId = () => undefined,
                             if (/^\/(albums|sharing|sharedalbum|updates)$/.test(path)) pages.add(path);
                         }
                         observation = GPSAlbumIndex.observe(observation,page,found.size);
-                        onProgress("Ricerca album · " + albums.size + " trovati");
+                        onProgress(ui("Ricerca album · ", "Finding albums · ") + albums.size + ui(" trovati", " found"));
                         if (observation.state !== "running" || i === 999) {
                             const outcome = observation.state === "running" ? "limit" : observation.state;
                             visited.add(actual);
-                            status.textContent += " · " + outcomes[outcome] + " · " + (i+1) + " rilevazioni";
+                            status.textContent += " · " + outcomes[outcome] + " · " + (i+1) + ui(" rilevazioni", " observations");
                             break;
                         }
                         await sleep(750);
@@ -106,9 +108,9 @@ function createAlbumLibrary({account, getStoreId, getWindowId = () => undefined,
                 });
             } catch (error) {
                 check();
-                status.textContent += " · Elenco parziale · " + error.message;
+                status.textContent += ui(" · Elenco parziale · ", " · Partial list · ") + error.message;
             } finally {
-                status.textContent += " · Album distinti: " + found.size + " · Nuovi: " + (albums.size-initialSize);
+                status.textContent += ui(" · Album distinti: ", " · Unique albums: ") + found.size + ui(" · Nuovi: ", " · New: ") + (albums.size-initialSize);
                 onDiagnostic(status.textContent);
             }
         }
@@ -116,21 +118,21 @@ function createAlbumLibrary({account, getStoreId, getWindowId = () => undefined,
     }
     async function readAlbum(entry) {
         return openPage(entry.url, async url => {
-            if (accountPath(url).split("/").pop() !== entry.id) throw new Error("Collegamento album cambiato");
+            if (accountPath(url).split("/").pop() !== entry.id) throw new Error(ui("Collegamento album cambiato", "The album link changed"));
             let p = await message("START_SCAN",{expectedCount:entry.expectedCount, countConflict:entry.countConflict});
             let pageError;
             while (p.state === "running") {
-                onProgress("Controllo album · " + entry.title);
+                onProgress(ui("Controllo album · ", "Checking album · ") + entry.title);
                 if (!pageError && !p.terminalPageObserved) {
                     const token = await message("NEXT_ALBUM_PAGE",{albumId:entry.id});
                     if (token) {
                         try {
                             const [reply] = await api.scripting.executeScript({target:{tabId:worker},world:"MAIN",
                                 func:lookupAlbumFilenames,args:[[token],url.href,"page"]});
-                            if (!reply?.result?.received) pageError = reply?.result?.error || "Risposta di paginazione assente.";
+                            if (!reply?.result?.received) pageError = uiDetail(reply?.result?.error) || ui("Risposta di paginazione assente.", "No response for the next page.");
                         } catch (error) {
                             check();
-                            pageError = "Richiesta della pagina successiva interrotta.";
+                            pageError = ui("Richiesta della pagina successiva interrotta.", "The next page request was interrupted.");
                         }
                     }
                 }
@@ -139,7 +141,7 @@ function createAlbumLibrary({account, getStoreId, getWindowId = () => undefined,
             }
             const inventory = await message("PREVIEW_ALBUM_MEDIA", {albumId:entry.id});
             if (inventory?.albumId !== entry.id || inventory.media.length !== inventory.mediaCount) {
-                throw new Error("Inventario cloud non coerente");
+                throw new Error(ui("Inventario cloud non coerente", "Inconsistent online inventory"));
             }
             return {...inventory, pageError, title:inventory.title || entry.title};
         });

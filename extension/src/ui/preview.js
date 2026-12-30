@@ -7,6 +7,8 @@ const stop = document.getElementById("stop");
 const account = new URLSearchParams(location.search).get("account") || "";
 const prefix = /^\d+$/.test(account) ? "/u/" + account : "";
 const site = "https://photos.google.com";
+localizeDocument();
+document.title = ui("Anteprima libreria", "Library preview") + " · GooglePhotos Sync";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const counts = {Presente:0, Mancante:0, "Da verificare":0};
 let stopped = false;
@@ -28,7 +30,7 @@ reconnect.onclick = async () => {
         url.searchParams.set("sourceTab",sourceTab);
         history.replaceState(null,"",url);
         reconnect.hidden = true;
-        connection.textContent = "Attendi il caricamento di Google Foto, poi richiudi e riapri l’album o riavvia la coda.";
+        connection.textContent = ui("Attendi il caricamento di Google Foto, poi richiudi e riapri l’album o riavvia la coda.", "Wait for Google Photos to load, then reopen the album or restart the queue.");
     } catch (error) {
         connection.textContent = error.message;
     } finally { reconnect.disabled = false; }
@@ -43,13 +45,13 @@ async function lookup(ids, albumUrl, mode) {
             reconnect.hidden = true;
             return reply.result;
         }
-        if (reply?.result?.error) throw new Error(reply.result.error);
-        throw new Error("Nessuna risposta dalla scheda Google Foto.");
+        if (reply?.result?.error) throw new Error(uiDetail(reply.result.error));
+        throw new Error(ui("Nessuna risposta dalla scheda Google Foto.", "No response from the Google Photos tab."));
     } catch (error) {
         reconnect.hidden = false;
-        connection.textContent = "Controlla la scheda Google Foto e l’account prima di riprovare.";
+        connection.textContent = ui("Controlla la scheda Google Foto e l’account prima di riprovare.", "Check the Google Photos tab and account before trying again.");
         throw new Error(/No tab with id|Invalid tab ID/i.test(error.message) ?
-            "Scheda Google Foto chiusa. Usa «Riapri Google Foto» in alto." : error.message);
+            ui("Scheda Google Foto chiusa. Usa «Riapri Google Foto» in alto.", "Google Photos tab closed. Use “Reopen Google Photos” above.") : error.message);
     }
 }
 
@@ -60,7 +62,7 @@ function line(parent, tag, text) {
     return element;
 }
 function check() {
-    if (stopped) throw new Error("Anteprima interrotta");
+    if (stopped) throw new Error(ui("Anteprima interrotta", "Preview stopped"));
 }
 const {accountPath, closeWorker, discover, native, openPage, readAlbum} = createAlbumLibrary({
     account,
@@ -73,34 +75,35 @@ stop.onclick = () => {stopped = true; stop.disabled = true; void closeWorker();}
 window.addEventListener("pagehide", () => {stopped = true; void closeWorker();});
 
 function refreshTotals() {
-    totals.textContent = checked + " album confrontati · Presenti: " + counts.Presente +
-        " · Mancanti: " + counts.Mancante + " · Da verificare: " + counts["Da verificare"];
+    totals.textContent = checked + ui(" album confrontati · Presenti: ", " albums compared · Present: ") + counts.Presente +
+        ui(" · Mancanti: ", " · Missing: ") + counts.Mancante + ui(" · Da verificare: ", " · Needs review: ") + counts["Da verificare"];
 }
 function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbsent) {
     const {rows, unmatched, reconcile, recordMatch} = comparison;
     const {title, state, expectedCount, reason, stopReason} = album;
     const partial = state !== "complete";
-    const labels = {complete:"Completo", incomplete:"Incompleto", unverified:"Non verificabile", inconsistent:"Incoerente"};
+    const labels = {complete:ui("Completo", "Complete"), incomplete:ui("Incompleto", "Incomplete"), unverified:ui("Non verificabile", "Unverified"), inconsistent:ui("Incoerente", "Inconsistent")};
     const details = document.createElement("details");
     const stats = {Presente:0,Mancante:0,"Da verificare":0};
     for (const r of rows) {stats[r.state]++; counts[r.state]++;}
     line(details,"summary",title + " · " + rows.length + " / " + (expectedCount ?? "?") +
-        " media · " + (labels[state] || "Errore"));
-    if (partial) line(details,"p",[reason, stopReason, "Sincronizzazione ordinaria bloccata."].filter(Boolean).join(" · "));
+        " media · " + (labels[state] || ui("Errore", "Error")));
+    if (partial) line(details,"p",[uiDetail(reason), uiDetail(stopReason),
+        ui("Sincronizzazione ordinaria bloccata.", "Full sync is unavailable.")].filter(Boolean).join(" · "));
     if (album.pageError) line(details,"p",album.pageError);
-    if (album.declaredCount != null) line(details,"p","Elementi dichiarati dall’album: " + album.declaredCount);
-    line(details,"p","Pagine iniziali: " + (album.bootstrapPages ?? 0) +
-        " · Pagine RPC: " + album.pagesReceived + " · Pagina finale: " + (album.terminalPageObserved ? "sì" : "no") +
-        " · ID ripetuti: " + (album.repeatedIds ?? 0) + " · Token ripetuti: " + (album.repeatedTokens ?? 0) +
-        " · Righe scartate: " + album.rejectedRows + " · Pagine non attribuite: " +
-        album.network.unidentifiedAlbumPages + " · Frame non validi: " + album.network.invalidFrames +
-        " · Risposte RPC non valide: " + album.network.invalidPayloads +
-        " · Errori di elaborazione: " + album.network.errors);
+    if (album.declaredCount != null) line(details,"p",ui("Elementi dichiarati dall’album: ", "Items declared by the album: ") + album.declaredCount);
+    line(details,"p",ui("Pagine iniziali: ", "Initial pages: ") + (album.bootstrapPages ?? 0) +
+        " · Pagine RPC: " + album.pagesReceived + ui(" · Pagina finale: ", " · Final page: ") + (album.terminalPageObserved ? ui("sì", "yes") : "no") +
+        ui(" · ID ripetuti: ", " · Repeated IDs: ") + (album.repeatedIds ?? 0) + ui(" · Token ripetuti: ", " · Repeated tokens: ") + (album.repeatedTokens ?? 0) +
+        ui(" · Righe scartate: ", " · Discarded rows: ") + album.rejectedRows + ui(" · Pagine non attribuite: ", " · Unassigned pages: ") +
+        album.network.unidentifiedAlbumPages + ui(" · Frame non validi: ", " · Invalid frames: ") + album.network.invalidFrames +
+        ui(" · Risposte RPC non valide: ", " · Invalid RPC responses: ") + album.network.invalidPayloads +
+        ui(" · Errori di elaborazione: ", " · Processing errors: ") + album.network.errors);
     const videos = rows.filter(r => r.type === "video").length;
-    line(details,"p","Video identificati: " + videos + " · Altri media: " + (rows.length - videos));
+    line(details,"p",ui("Video identificati: ", "Videos found: ") + videos + ui(" · Altri media: ", " · Other media: ") + (rows.length - videos));
     const summary = line(details,"p","");
     function refreshStats() {
-        summary.textContent = "Presenti: " + stats.Presente + " · Mancanti: " + stats.Mancante + " · Da verificare: " + stats["Da verificare"];
+        summary.textContent = ui("Presenti: ", "Present: ") + stats.Presente + ui(" · Mancanti: ", " · Missing: ") + stats.Mancante + ui(" · Da verificare: ", " · Needs review: ") + stats["Da verificare"];
     }
     refreshStats();
     const pending = rows.filter(row => row.state !== "Presente" && !row.conflict && (!albumAbsent || row.type !== "video"));
@@ -109,7 +112,7 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
     let imported = false;
     const elements = new Map();
     const localElements = new Map();
-    const label = row => [row.state,row.name || row.id,row.date,row.note].filter(Boolean).join(" · ");
+    const label = row => [uiDetail(row.state),row.name || row.id,row.date,uiDetail(row.note)].filter(Boolean).join(" · ");
     const status = line(details,"p","");
     status.setAttribute("aria-live","polite");
     function destination(row) {
@@ -129,25 +132,25 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
         const groups = {present:0, video:0, pending:0, unavailable:0, review:0, verify:0, sync:0};
         for (const row of rows) groups[destination(row)]++;
         const checks = groups.verify;
-        verifyButton.textContent = "Verifica foto locali con SHA-256 (" + checks + ")";
+        verifyButton.textContent = ui("Verifica foto locali con SHA-256 (", "Verify local photos with SHA-256 (") + checks + ")";
         verifyButton.disabled = !checks || loading || transferring;
         verifyButton.hidden = !checks;
         const n = groups.sync;
         if (albumAbsent) {
-            sync.textContent = imported ? "Album estratto" : "Sincronizza album (ZIP)";
+            sync.textContent = imported ? ui("Album estratto", "Album extracted") : ui("Sincronizza album (ZIP)", "Sync album (ZIP)");
             sync.disabled = imported || partial || !expectedCount || transferring;
         } else if (!partial) {
             const selectedCount = selectedZIP().length;
-            sync.textContent = "Sincronizza mancanti (ZIP) · " + selectedCount;
+            sync.textContent = ui("Sincronizza mancanti (ZIP) · ", "Sync missing items (ZIP) · ") + selectedCount;
             sync.disabled = !selectedCount || loading || transferring;
-            outside.textContent = "La selezione ZIP include solo i file identificati come mancanti.";
+            outside.textContent = ui("La selezione ZIP include solo i file identificati come mancanti.", "The ZIP includes only files identified as missing.");
             return;
         } else {
-            sync.textContent = "Sincronizzazione parziale (" + n + ")";
+            sync.textContent = ui("Sincronizzazione parziale (", "Partial sync (") + n + ")";
             sync.disabled = !n || loading || transferring;
         }
-        outside.textContent = "Fuori coda · Video: " + groups.video + " · Nomi da risolvere: " + groups.pending +
-            " · Formato o risorsa non disponibile: " + groups.unavailable + " · Da controllare manualmente: " + groups.review;
+        outside.textContent = ui("Fuori coda · Video: ", "Outside queue · Videos: ") + groups.video + ui(" · Nomi da risolvere: ", " · Unresolved names: ") + groups.pending +
+            ui(" · Formato o risorsa non disponibile: ", " · Format or resource unavailable: ") + groups.unavailable + ui(" · Da controllare manualmente: ", " · Needs manual review: ") + groups.review;
     }
     function refreshComparison() {
         reconcile();
@@ -178,35 +181,35 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
         try {
             if (!await api.permissions.request({origins:[
                 "https://*.googleusercontent.com/*", "https://takeout.google.com/*"
-            ]})) throw new Error("Permessi per lo scaricamento ZIP non concessi.");
-            result.textContent = "Preparazione del download ZIP…";
+            ]})) throw new Error(ui("Permessi per lo scaricamento ZIP non concessi.", "ZIP download permissions were not granted."));
+            result.textContent = ui("Preparazione del download ZIP…", "Preparing ZIP download…");
             await previewScan;
             const target = {root, album:title};
             const current = await native({op:"list",...target});
             if (current.status !== (albumAbsent ? "missing" : "directory")) {
-                throw new Error("Cartella album cambiata. Riapri l’anteprima.");
+                throw new Error(ui("Cartella album cambiata. Riapri l’anteprima.", "The album folder changed. Reopen the preview."));
             }
             await openPage(albumUrl, async (url, tabId) => {
-                if (accountPath(url).split("/").pop() !== albumId) throw new Error("Collegamento album cambiato.");
+                if (accountPath(url).split("/").pop() !== albumId) throw new Error(ui("Collegamento album cambiato.", "The album link changed."));
                 const batchSize = 500;
                 const batches = albumAbsent ? [[]] :
                     Array.from({length:Math.ceil(selected.length/batchSize)}, (_, i) =>
                         selected.slice(i*batchSize, (i+1)*batchSize));
                 for (const batch of batches) {
-                    result.textContent = "Google Foto sta preparando lo ZIP…";
+                    result.textContent = ui("Google Foto sta preparando lo ZIP…", "Google Photos is preparing the ZIP…");
                     const expected = albumAbsent ? expectedCount : batch.length;
                     const reply = await downloadAlbumZIP(tabId, url.href,
                         {...target, expected, names:batch.map(row => row.name)},
                         (text, fraction) => { result.textContent = text + " · " + Math.floor(fraction*100) + "%"; },
                         batch.map(row => row.id), check);
-                    if (reply.imported !== expected) throw new Error("Estrazione non confermata dall’host.");
+                    if (reply.imported !== expected) throw new Error(ui("Estrazione non confermata dall’host.", "The host did not confirm extraction."));
                     completed += reply.imported;
                     if (reply.archive) retained.push(reply.archive);
                     if (!albumAbsent) {
                         const receipts = {};
                         for (const row of batch) {
                             const digest = reply.digests?.[row.name];
-                            if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error("Verifica del file estratto non confermata.");
+                            if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error(ui("Verifica del file estratto non confermata.", "The extracted file could not be verified."));
                             receipts["receipt:" + JSON.stringify([root, albumId, row.id, title, row.name])] = digest;
                         }
                         for (const row of batch) recordMatch(row, row.name);
@@ -216,12 +219,12 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
                 }
             });
             imported = albumAbsent;
-            result.textContent = (albumAbsent ? "Album estratto" : "Sincronizzazione ZIP completata") +
-                " · " + completed + " file. " +
-                (retained.length ? "ZIP conservati: " + retained.join(" · ") :
-                    completed <= 500 || albumAbsent ? "ZIP rimosso." : "ZIP rimossi.");
+            result.textContent = (albumAbsent ? ui("Album estratto", "Album extracted") : ui("Sincronizzazione ZIP completata", "ZIP sync complete")) +
+                " · " + completed + ui(" file. ", " files. ") +
+                (retained.length ? ui("ZIP conservati: ", "ZIP files kept: ") + retained.join(" · ") :
+                    completed <= 500 || albumAbsent ? ui("ZIP rimosso.", "ZIP removed.") : ui("ZIP rimossi.", "ZIP files removed."));
         } catch (error) {
-            result.textContent = (completed ? completed + " file estratti. " : "") + error.message;
+            result.textContent = (completed ? completed + ui(" file estratti. ", " files extracted. ") : "") + error.message;
         } finally {
             activeTransfer = transferring = false;
             refreshButton();
@@ -232,7 +235,7 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
         if (!/\.jpe?g$/i.test(r.name)) {
             const resource = originalResource(await lookup([r.id],albumUrl,"original"));
             if (!resource.url) {
-                return {ok:false, outcome:"failed", text:resource.error || "Originale non disponibile."};
+                return {ok:false, outcome:"failed", text:uiDetail(resource.error) || ui("Originale non disponibile.", "Original unavailable.")};
             }
             downloadUrl = resource.url;
         }
@@ -243,30 +246,30 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
     async function transfer(verify) {
         if (transferring || loading) return;
         if (activeTransfer) {
-            status.textContent = "Attendi la fine dell’altra coda prima di avviare questa.";
+            status.textContent = ui("Attendi la fine dell’altra coda prima di avviare questa.", "Wait for the other queue to finish before starting this one.");
             return;
         }
         const queue = rows.filter(row => destination(row) === (verify ? "verify" : "sync"));
         if (!queue.length) return;
         if (verify && !window.confirm(
-            "Verificare " + queue.length + " foto? Le risorse remote saranno scaricate in memoria. " +
-            "Verranno salvate solo le associazioni con SHA-256 identico. Nessun file verrà scritto."
+            ui("Verificare ", "Verify ") + queue.length + ui(" foto? Le risorse remote saranno scaricate in memoria. ", " photos? Remote files will be downloaded into memory. ") +
+            ui("Verranno salvate solo le associazioni con SHA-256 identico. Nessun file verrà scritto.", "Only matches with identical SHA-256 hashes will be recorded. No files will be written.")
         )) return;
         if (!verify && partial && !window.confirm(
-            title + " · " + reason + "\nSincronizzare solo le " + queue.length +
-            " foto disponibili? Il backup dell’album resterà parziale."
+            title + " · " + uiDetail(reason) + ui("\nSincronizzare solo le ", "\nSync only the ") + queue.length +
+            ui(" foto disponibili? Il backup dell’album resterà parziale.", " available photos? The album backup will still be partial.")
         )) return;
         activeTransfer = transferring = true;
         status.textContent = "";
-        result.textContent = "Preparazione della coda…";
+        result.textContent = ui("Preparazione della coda…", "Preparing queue…");
         sync.disabled = verifyButton.disabled = true;
         issues.replaceChildren();
-        const batch = createTransferReport(queue.length, verify);
+        const batch = createTransferReport(queue.length, verify, ui);
         try {
             const origins = api.runtime.getManifest().host_permissions.filter(o => o !== site + "/*");
-            if (!await api.permissions.request({origins})) throw new Error("Permesso foto mancante.");
+            if (!await api.permissions.request({origins})) throw new Error(ui("Permesso foto mancante.", "Photo permission missing."));
             for (const r of queue) {
-                result.textContent = (verify ? "Verifica " : "Sincronizzazione ") +
+                result.textContent = (verify ? ui("Verifica ", "Verifying ") : ui("Sincronizzazione ", "Syncing ")) +
                     (queue.length-batch.remaining+1) + "/" + queue.length + " · " + r.name;
                 let answer;
                 try {
@@ -297,9 +300,9 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
             batch.stop(error.message);
         } finally {
             activeTransfer = transferring = false;
-            result.textContent = (verify ? "Verifica SHA-256" : "Sincronizzazione") +
-                (partial ? " · Inventario parziale · " : " · ") + batch.summary();
-            for (const issue of batch.issues) line(issues,"p",issue.name + " · " + issue.reason);
+            result.textContent = (verify ? ui("Verifica SHA-256", "SHA-256 verification") : ui("Sincronizzazione", "Sync")) +
+                (partial ? ui(" · Inventario parziale · ", " · Partial inventory · ") : " · ") + batch.summary();
+            for (const issue of batch.issues) line(issues,"p",issue.name + " · " + uiDetail(issue.reason));
             refreshComparison();
             refreshButton();
         }
@@ -312,7 +315,7 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
             const list = document.createElement("ul");
             for (const row of rows) elements.set(row.id,line(list,"li",label(row)));
             for (const file of unmatched) localElements.set(file.name,
-                line(list,"li","Locale senza associazione verificata · " + file.name));
+                line(list,"li",ui("Locale senza associazione verificata · ", "Unverified local file · ") + file.name));
             details.append(list);
         }
         if (loading || transferring || !pending.length || stopped) return;
@@ -320,7 +323,7 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
         try {
             for (const batch of Array.from({length:Math.ceil(pending.length/32)}, (_,i) => pending.slice(i*32,i*32+32))) {
                 if (!details.open || stopped) break;
-                status.textContent = "Lettura nomi originali · " + (total-pending.length) + "/" + total;
+                status.textContent = ui("Lettura nomi originali · ", "Reading original filenames · ") + (total-pending.length) + "/" + total;
                 const metadata = await lookup(batch.map(r => r.id),albumUrl,"names");
                 const names = new Map(metadata.names || []);
                 for (const row of batch) {
@@ -330,13 +333,13 @@ function displayAlbum(album, comparison, albumUrl, albumId, root, urls, albumAbs
                     elements.get(row.id).textContent = label(row);
                     pending.splice(pending.indexOf(row),1);
                 }
-                if (metadata.error) throw new Error(metadata.error);
+                if (metadata.error) throw new Error(uiDetail(metadata.error));
             }
-            status.textContent = "Nomi originali · " + (total-pending.length) + "/" + total +
-                (pending.length ? " · Richiudi e riapri per riprovare." : "");
+            status.textContent = ui("Nomi originali · ", "Original filenames · ") + (total-pending.length) + "/" + total +
+                (pending.length ? ui(" · Richiudi e riapri per riprovare.", " · Close and reopen to try again.") : "");
         } catch (error) {
-            status.textContent = "Nomi originali · " + (total-pending.length) + "/" + total +
-                " · " + error.message + " Tieni aperta la scheda Google Foto e riapri l’album.";
+            status.textContent = ui("Nomi originali · ", "Original filenames · ") + (total-pending.length) + "/" + total +
+                " · " + error.message + ui(" Tieni aperta la scheda Google Foto e riapri l’album.", " Keep the Google Photos tab open and reopen the album.");
         } finally {loading = false; refreshComparison(); refreshButton();}
     });
     report.append(details);
@@ -346,7 +349,7 @@ async function run() {
     storeId = (await api.tabs.getCurrent())?.cookieStoreId;
     const {root} = await native({op:"settings"});
     const albums = await discover();
-    line(report,"p",albums.length + " album individuati negli elenchi web. La copertura dipende dagli album esposti da Google Foto.");
+    line(report,"p",albums.length + ui(" album individuati negli elenchi web. La copertura dipende dagli album esposti da Google Foto.", " albums found in the web lists. Coverage depends on which albums Google Photos shows."));
     const stored = await api.storage.local.get(null);
     const receipts = new Map();
     for (const [key,digest] of Object.entries(stored)) {
@@ -364,9 +367,9 @@ async function run() {
         check();
         try {
             const album = await readAlbum(entry);
-            if (!album.title || album.title === "Untitled") throw new Error("Titolo album sconosciuto");
+            if (!album.title || album.title === "Untitled") throw new Error(ui("Titolo album sconosciuto", "Unknown album title"));
             const folded = album.title.toLowerCase();
-            if (names.has(folded)) line(report,"p","Cartella condivisa da due album omonimi · " + album.title);
+            if (names.has(folded)) line(report,"p",ui("Cartella condivisa da due album omonimi · ", "Two albums share the same local folder · ") + album.title);
             names.set(folded,entry.id);
             const target = {root,album:album.title}, files = [];
             let albumAbsent = false;
@@ -385,9 +388,9 @@ async function run() {
             displayAlbum(album,result,entry.url,entry.id,root,new Map(album.media.map(m => [m.id,m.downloadUrl])),albumAbsent);
         } catch (error) {
             check();
-            line(report,"p",entry.title + " · confronto incompleto · " + error.message);
+            line(report,"p",entry.title + ui(" · confronto incompleto · ", " · incomplete comparison · ") + error.message);
         }
     }
-    progress.textContent = "Anteprima terminata · " + checked + " di " + albums.length + " album individuati confrontati";
+    progress.textContent = ui("Anteprima terminata · ", "Preview complete · ") + checked + ui(" di ", " of ") + albums.length + ui(" album individuati confrontati", " albums compared");
 }
 const previewScan = run().catch(error => {progress.textContent=error.message;}).finally(() => {stop.disabled=true;});

@@ -23,6 +23,9 @@ const host = "it.googlephotos.sync"
 const maxPhoto = 24 << 20
 const maxZIPChunk = 512 << 10
 const windowsSharingViolation = syscall.Errno(32)
+const hostFilename = "GooglePhotosSync.exe"
+
+var launchSetup = install
 
 type request struct {
 	Op, Root, Album, Filename, Content, Digest string
@@ -74,7 +77,7 @@ func install() error {
 	if err != nil {
 		return err
 	}
-	dest := filepath.Join(dir, "GooglePhotosSync.exe")
+	dest := filepath.Join(dir, hostFilename)
 	if !strings.EqualFold(dest, self) {
 		b, err := os.ReadFile(self)
 		if err != nil {
@@ -102,7 +105,9 @@ func install() error {
 			return err
 		}
 		reg := filepath.Join(os.Getenv("SystemRoot"), "System32", "reg.exe")
-		if out, err := exec.Command(reg, "add", "HKCU\\Software\\"+browser+"\\NativeMessagingHosts\\"+host, "/ve", "/t", "REG_SZ", "/d", path, "/f").CombinedOutput(); err != nil {
+		command := exec.Command(reg, "add", "HKCU\\Software\\"+browser+"\\NativeMessagingHosts\\"+host, "/ve", "/t", "REG_SZ", "/d", path, "/f")
+		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		if out, err := command.CombinedOutput(); err != nil {
 			return fmt.Errorf("registration: %s: %w", out, err)
 		}
 	}
@@ -652,7 +657,7 @@ func exchange(in io.Reader, out io.Writer, transfer *zipTransfer) error {
 func main() {
 	var err error
 	if len(os.Args) == 1 || os.Args[1] == "--install" {
-		err = install()
+		err = launchSetup()
 	} else {
 		err = serve(os.Stdin, os.Stdout)
 	}
